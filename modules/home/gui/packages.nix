@@ -15,6 +15,9 @@ in {
     # Dev
     libreoffice
 
+    # AI
+    (pkgs.callPackage ../../../packages/strata-desktop.nix {})
+
     # Productivity
     (discord.override {
       withOpenASAR = true;
