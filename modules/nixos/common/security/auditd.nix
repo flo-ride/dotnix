@@ -61,10 +61,16 @@
   };
 
   # Allow wheel group to read audit logs
-  systemd.tmpfiles.rules = [
-    "d /var/log/audit 0750 root wheel - -"
-    "f /var/log/audit/audit.log 0640 root wheel - -"
-  ];
+  systemd.tmpfiles.rules =
+    [
+      "d /var/log/audit 0750 root wheel - -"
+      "f /var/log/audit/audit.log 0640 root wheel - -"
+    ]
+    # Let crowdsec read the audit log without granting it the wheel group.
+    ++ lib.optionals config.services.crowdsec.enable [
+      "a+ /var/log/audit - - - - g:crowdsec:r-x,d:g:crowdsec:r-x"
+      "a+ /var/log/audit/audit.log - - - - g:crowdsec:r"
+    ];
 
   # Workaround for https://github.com/NixOS/nixpkgs/issues/483085
   systemd.services.audit-rules-nixos.serviceConfig.ExecStart = lib.mkForce [

@@ -47,5 +47,6 @@
 
   console.keyMap = "uk";
 
-  environment.systemPackages = with pkgs; [vim git wget curl audit crowdsec lynis];
+  # crowdsec is provided by its module (which adds `services.crowdsec.package`).
+  environment.systemPackages = with pkgs; [vim git wget curl audit lynis];
 }
