@@ -12,6 +12,7 @@
     serviceConfig = {
       Type = "oneshot";
       User = "root";
+      SuccessExitStatus = [ 2 ];
       Nice = 5;
       IOSchedulingClass = 2;
       IOSchedulingPriority = 6;
