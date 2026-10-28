@@ -7,10 +7,13 @@
 }: let
   cfg = config.modules.gui.wayland.niri;
 
-  dms-ipc = "${lib.getExe pkgs.dms-shell} ipc call";
+  # Use the package actually running as the DMS service, otherwise the CLI
+  # cannot reach the running shell instance (IPC is keyed on shell.qml path).
+  dms = config.programs.dank-material-shell.package;
+  dms-ipc = "${lib.getExe dms} ipc call";
   playerctl = "${lib.getExe pkgs.playerctl}";
   term = "${lib.getExe pkgs.alacritty}";
-  screenshot = "${lib.getExe pkgs.dms-shell} screenshot";
+  screenshot = "${lib.getExe dms} screenshot";
 
   toNiri = str: lib.splitString " " str;
 in {

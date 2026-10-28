@@ -4,7 +4,9 @@
   pkgs,
   ...
 }: let
-  lock = "${lib.getExe pkgs.dms} ipc call lock lock";
+  # Use the package actually running as the DMS service (IPC path match).
+  dms = config.programs.dank-material-shell.package;
+  lock = "${lib.getExe dms} ipc call lock lock";
   hyprctl = "${pkgs.hyprland}/bin/hyprctl";
   brightnessctl = "${lib.getExe pkgs.brightnessctl}";
   systemctl = "${pkgs.systemd}/bin/systemctl";

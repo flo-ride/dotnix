@@ -8,9 +8,12 @@
   mainMod = "SUPER";
 
   # Packages
-  dms-ipc = "${lib.getExe pkgs.dms-shell} ipc call";
+  # Use the package actually running as the DMS service, otherwise the CLI
+  # cannot reach the running shell instance (IPC is keyed on shell.qml path).
+  dms = config.programs.dank-material-shell.package;
+  dms-ipc = "${lib.getExe dms} ipc call";
   term = "${lib.getExe pkgs.alacritty}";
-  screenshot = "${lib.getExe pkgs.dms-shell} screenshot";
+  screenshot = "${lib.getExe dms} screenshot";
   playerctl = "${lib.getExe pkgs.playerctl}";
   hyprctl = "${pkgs.hyprland}/bin/hyprctl";
 
