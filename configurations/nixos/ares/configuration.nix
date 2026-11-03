@@ -229,6 +229,7 @@ in {
   services.lact.enable = true;
   environment.systemPackages = with pkgs; [
     kicad
+    (pkgs.callPackage ../../../packages/kicad-mcp.nix {})
     unstablePkgs.freecad-wayland
     blender
     dbeaver-bin
