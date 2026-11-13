@@ -16,6 +16,10 @@
   boot.loader.grub.useOSProber = true;
 
   networking.hostName = "nyx";
+
+  # Decrypt the user secrets (SSH public keys, tokens) at boot with the host key.
+  modules.security.userSecrets.enable = true;
+
   networking.networkmanager.enable = true;
 
   # TODO: Maybe move this

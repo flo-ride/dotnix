@@ -5,6 +5,9 @@ in {
   modules.gui.wayland.hyprland.enable = true;
   modules.gui.xserver.enable = false;
 
+  # Decrypt the user secrets (SSH public keys, tokens) at boot with the host key.
+  modules.security.userSecrets.enable = true;
+
   boot.loader.efi.canTouchEfiVariables = true;
   boot.loader.efi.efiSysMountPoint = "/boot/efi";
   boot.loader.grub.enable = true;
