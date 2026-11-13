@@ -47,6 +47,10 @@
     dms-plugin-registry.url = "github:AvengeMedia/dms-plugin-registry";
     dms-plugin-registry.inputs.nixpkgs.follows = "nixpkgs";
 
+    # Dux Calendar (dcal)
+    dux-calendar.url = "github:duxlabs-dev/dux-calendar/v2.1.2";
+    dux-calendar.inputs.nixpkgs.follows = "nixpkgs";
+
     # Niri PR for virtual outputs
     niri-pr.url = "github:willybarret/niri/wip/virtual-outputs";
     niri-pr.flake = false;
