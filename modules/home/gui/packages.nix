@@ -22,6 +22,8 @@ in {
     element-desktop
 
     # Productivity
+    unstablePkgs.super-productivity
+
     # Vencord/OpenAsar (and Equibop/Equicord) crash the Discord renderer on the
     # current Discord web build here: `i.A is not a constructor`, leaving a
     # black (Discord) or white (Equibop) window. Stock Discord works fine.
