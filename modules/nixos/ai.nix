@@ -6,6 +6,7 @@ in {
   imports = [
     ./ollama.nix
     ./llama-swap.nix
+    ./whisper-server.nix
   ];
 
   options.modules.services.ai = {

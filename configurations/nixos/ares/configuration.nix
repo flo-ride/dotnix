@@ -74,6 +74,14 @@ in {
     auth.enable = true;
   };
 
+  # Speech-to-text for Open WebUI (voice button on ai.floride.dev): the k3s
+  # cluster delegates transcription here instead of running whisper on a
+  # throttled CPU. Exposed on the tailnet only.
+  modules.services.whisper-server = {
+    enable = true;
+    expose.enable = true;
+  };
+
   modules.services.llama-swap = {
     enable = true;
     backend = "rocm";
