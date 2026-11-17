@@ -3,6 +3,14 @@
   modules.gui.wayland.niri.enable = true;
   modules.gui.dictation.enable = true;
   enableSuspend = false;
+
+  # HyperFrames (HeyGen): build videos from HTML with an AI agent.
+  # Studio is the desktop app, the CLI is what the agent drives (`hyperframes`).
+  home.packages = [
+    (pkgs.callPackage ../../packages/hyperframes-studio.nix {})
+    (pkgs.callPackage ../../packages/hyperframes-cli.nix {})
+  ];
+
   wayland.windowManager.hyprland.settings = {
     monitor = [
       {
