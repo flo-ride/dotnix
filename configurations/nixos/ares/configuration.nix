@@ -243,6 +243,7 @@ in {
     (pkgs.callPackage ../../../packages/kicad-mcp.nix {})
     unstablePkgs.freecad-wayland
     blender
+    (pkgs.callPackage ../../../packages/blender-mcp.nix {})
     dbeaver-bin
     bambu-studio
     insomnia
