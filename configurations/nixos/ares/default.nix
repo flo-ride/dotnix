@@ -68,16 +68,17 @@ in
         # GPUs) and lactd polls the card for fan/clock control.
         holdUnits = [
           "llama-swap.service"
-          "ollama.service"
-          "sunshine.service"
           "whisper-server.service"
           "lactd.service"
         ];
 
         # GNOME's portal enumerates every GPU for screencasting and keeps the
-        # render node open; it is D-Bus activated, so stopping it is harmless.
+        # render node open; Sunshine (a user service here) would hold it while
+        # streaming. Both are D-Bus/desktop units, so they live in the user
+        # manager, not the system one.
         holdUserUnits = [
           "xdg-desktop-portal-gnome.service"
+          "sunshine.service"
         ];
       };
     };
