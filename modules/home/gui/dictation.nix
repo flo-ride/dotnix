@@ -41,6 +41,16 @@ let
     THREADS="''${WHISPER_THREADS:-$(nproc)}"
     SOURCE="''${WHISPER_SOURCE:-}"
 
+    # Vulkan device selection. whisper takes the first enumerated GPU, which on
+    # a hybrid system is the integrated one: ~15x slower than the discrete card
+    # for the same model (measured: 7.0s vs 0.43s). MESA_VK_DEVICE_SELECT with a
+    # trailing "!" forces the discrete GPU; when it is not present (e.g. handed
+    # to a VM) Vulkan exposes nothing and whisper falls back to the CPU.
+    VK_SELECT="${cfg.vkDevice}"
+    if [ -n "$VK_SELECT" ]; then
+      export MESA_VK_DEVICE_SELECT="$VK_SELECT!"
+    fi
+
     export PATH=${lib.makeBinPath [
       pkgs.pipewire
       whisper
@@ -184,7 +194,22 @@ let
   '';
 in
 {
-  options.modules.gui.dictation.enable = lib.mkEnableOption "Whisper dictation script";
+  options.modules.gui.dictation = {
+    enable = lib.mkEnableOption "Whisper dictation script";
+
+    vkDevice = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "1002:7550";
+      description = ''
+        PCI vendor:device ID of the GPU used for Vulkan inference. Empty means
+        "first enumerated device", which is the integrated GPU on a hybrid
+        machine and roughly 15x slower than the discrete card. When that GPU is
+        not available (handed to a VM for instance), whisper falls back to the
+        CPU instead of failing.
+      '';
+    };
+  };
 
   config = lib.mkIf cfg.enable {
     home.packages = [ dictationScript ];

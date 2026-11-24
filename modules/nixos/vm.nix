@@ -1,41 +1,409 @@
+{ config
+, lib
+, pkgs
+, ...
+}:
+let
+  cfg = config.modules.virtualisation;
+  gpu = cfg.gpuPassthrough;
+
+  /*
+     Hands the discrete GPU back and forth between the host (amdgpu) and the
+     guest (vfio-pci). Only used in "dynamic" mode: in "boot" mode the GPU is
+     bound to vfio-pci by the kernel command line and never reaches the host.
+  */
+  gpuSwitch = pkgs.writeShellApplication {
+    name = "gpu-switch";
+    runtimeInputs = [ pkgs.coreutils pkgs.psmisc pkgs.systemd ];
+    text = ''
+      GPUS=(
+      ${lib.concatStringsSep "\n" (map (dev: "  ${dev}") gpu.devices)}
+      )
+
+      HOLD_UNITS=(
+      ${lib.concatStringsSep "\n" (map (unit: "  ${unit}") gpu.holdUnits)}
+      )
+
+      HOLD_USER_UNITS=(
+      ${lib.concatStringsSep "\n" (map (unit: "  ${unit}") gpu.holdUserUnits)}
+      )
+
+      USER_NAME="${cfg.user}"
+
+      STOPPED=()
+      STOPPED_USER=()
+
+      log() { printf '[gpu-switch] %s\n' "$*" >&2; }
+
+      driver_of() {
+        local link="/sys/bus/pci/devices/$1/driver"
+        local target
+        if [ -e "$link" ]; then
+          target=$(readlink -f "$link")
+          printf '%s\n' "''${target##*/}"
+        fi
+      }
+
+      stop_units() {
+        local unit
+        for unit in "''${HOLD_UNITS[@]}"; do
+          if systemctl is-active --quiet "$unit"; then
+            log "stopping $unit, it holds the GPU"
+            systemctl stop "$unit"
+            STOPPED+=("$unit")
+          fi
+        done
+
+        for unit in "''${HOLD_USER_UNITS[@]}"; do
+          if systemctl --machine="$USER_NAME@.host" --user is-active --quiet "$unit" 2>/dev/null; then
+            log "stopping user unit $unit, it holds the GPU"
+            systemctl --machine="$USER_NAME@.host" --user stop "$unit" || true
+            STOPPED_USER+=("$unit")
+          fi
+        done
+      }
+
+      start_units() {
+        local unit
+        for unit in "''${STOPPED[@]}"; do
+          log "restarting $unit"
+          systemctl start "$unit" || true
+        done
+        for unit in "''${STOPPED_USER[@]}"; do
+          log "restarting user unit $unit"
+          systemctl --machine="$USER_NAME@.host" --user start "$unit" || true
+        done
+      }
+
+      # Anything still holding the render node (a game, a browser decoding
+      # video, a compute job) would break the hand-over: name it instead of
+      # yanking the device from under it.
+      check_idle() {
+        local dev node pids
+        for dev in "''${GPUS[@]}"; do
+          node="/dev/dri/by-path/pci-$dev-render"
+          [ -e "$node" ] || continue
+          pids=$(fuser "$node" 2>/dev/null || true)
+          if [ -n "''${pids// /}" ]; then
+            log "$node is still open by PID(s):$pids"
+            log "close them first, or the VM cannot take the GPU"
+            return 1
+          fi
+        done
+      }
+
+      to_guest() {
+        local dev drv
+        stop_units
+
+        if ! check_idle; then
+          start_units
+          return 1
+        fi
+
+        # A card that reaches D3cold cannot be woken by vfio ("stuck in D3"),
+        # its BARs become unreadable and the option ROM disappears. Keep it
+        # powered while the guest owns it.
+        for dev in "''${GPUS[@]}"; do
+          echo on > "/sys/bus/pci/devices/$dev/power/control" 2>/dev/null || true
+          echo 0 > "/sys/bus/pci/devices/$dev/d3cold_allowed" 2>/dev/null || true
+        done
+
+        for dev in "''${GPUS[@]}"; do
+          drv=$(driver_of "$dev")
+          if [ -n "$drv" ] && [ "$drv" != vfio-pci ]; then
+            log "unbinding $dev from $drv"
+            if ! printf '%s' "$dev" > "/sys/bus/pci/drivers/$drv/unbind"; then
+              log "cannot unbind $dev: a process still holds it (compositor, ROCm, ...)"
+              start_units
+              return 1
+            fi
+          fi
+        done
+
+        for dev in "''${GPUS[@]}"; do
+          printf 'vfio-pci' > "/sys/bus/pci/devices/$dev/driver_override"
+          printf '%s' "$dev" > /sys/bus/pci/drivers/vfio-pci/bind
+          log "$dev now belongs to the guest"
+        done
+      }
+
+      to_host() {
+        local dev drv pending=0
+
+        for dev in "''${GPUS[@]}"; do
+          if [ "$(driver_of "$dev")" = vfio-pci ]; then
+            pending=1
+          fi
+        done
+
+        if [ "$pending" -eq 0 ]; then
+          log "GPU already owned by the host, nothing to do"
+          return 0
+        fi
+
+        for dev in "''${GPUS[@]}"; do
+          if [ "$(driver_of "$dev")" = vfio-pci ]; then
+            printf '%s' "$dev" > /sys/bus/pci/drivers/vfio-pci/unbind
+          fi
+        done
+
+        for dev in "''${GPUS[@]}"; do
+          # driver_override must be cleared with a real write (a newline): an
+          # empty redirection never reaches sysfs and leaves vfio-pci in place.
+          if ! echo > "/sys/bus/pci/devices/$dev/driver_override"; then
+            log "warning: could not clear the driver override of $dev"
+          fi
+
+          # The guest leaves the card in an unknown state: reset it, otherwise
+          # amdgpu comes back on a GPU it cannot initialise.
+          if ! echo 1 > "/sys/bus/pci/devices/$dev/reset" 2>/dev/null; then
+            log "warning: reset of $dev failed, a reboot may be needed"
+          fi
+        done
+
+        for dev in "''${GPUS[@]}"; do
+          if ! printf '%s' "$dev" > /sys/bus/pci/drivers_probe; then
+            log "warning: $dev was not re-probed, check dmesg"
+          fi
+        done
+
+        # Last resort: a full rescan re-runs the normal driver matching.
+        if [ "$(driver_of "''${GPUS[0]}")" = vfio-pci ]; then
+          log "re-probe kept vfio-pci, forcing a bus rescan"
+          printf '1' > /sys/bus/pci/rescan || true
+        fi
+
+        for dev in "''${GPUS[@]}"; do
+          log "$dev now belongs to the host ($(driver_of "$dev" || echo 'no driver'))"
+          echo auto > "/sys/bus/pci/devices/$dev/power/control" 2>/dev/null || true
+          echo 1 > "/sys/bus/pci/devices/$dev/d3cold_allowed" 2>/dev/null || true
+        done
+      }
+
+      case "''${1:-status}" in
+        guest) to_guest ;;
+        host) to_host ;;
+        status)
+          for dev in "''${GPUS[@]}"; do
+            printf '%s: %s\n' "$dev" "$(driver_of "$dev" || echo 'no driver')"
+          done
+          ;;
+        *)
+          log "usage: gpu-switch {guest|host|status}"
+          exit 64
+          ;;
+      esac
+    '';
+  };
+
+  # libvirt only tells us that the domain is about to start ("prepare") and
+  # that it is gone ("release"). "stopped" covers a start that failed after the
+  # hook already handed the GPU over, which would otherwise leave the host
+  # without its card.
+  gpuHook = pkgs.writeShellScript "libvirt-gpu-hook" ''
+    case "''${2:-}" in
+      prepare) exec ${lib.getExe gpuSwitch} guest ;;
+      release | stopped) exec ${lib.getExe gpuSwitch} host ;;
+    esac
+  '';
+
+  # libvirt insists that the ivshmem backing file matches the size declared in
+  # the domain XML, and Looking Glass needs to open it as a normal user.
+  shmInit = pkgs.writeShellApplication {
+    name = "looking-glass-shm";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      target=/dev/shm/looking-glass
+      size=$(( ${toString cfg.kvmfrSize} * 1024 * 1024 ))
+      owner="${cfg.user}:libvirtd"
+
+      # fs.protected_regular=2 forbids root from O_CREAT-opening a file owned by
+      # another user in /dev/shm (sticky, world-writable), so only recreate the
+      # buffer when its size or ownership is actually wrong. On a running VM the
+      # file is already correct, and this becomes a no-op.
+      if [ -f "$target" ] &&
+        [ "$(stat -c %s "$target")" -eq "$size" ] &&
+        [ "$(stat -c %U:%G "$target")" = "$owner" ]; then
+        exit 0
+      fi
+
+      rm -f "$target"
+      truncate -s "$size" "$target"
+      chown "$owner" "$target"
+      chmod 0660 "$target"
+    '';
+  };
+in
 {
-  config,
-  pkgs,
-  ...
-}: {
-  programs.virt-manager.enable = true;
-  virtualisation.spiceUSBRedirection.enable = true;
-  virtualisation.libvirtd = {
-    enable = true;
-    qemu = {
-      package = pkgs.qemu_kvm;
-      runAsRoot = true;
-      swtpm.enable = true;
+  options.modules.virtualisation = {
+    enable = lib.mkEnableOption "libvirt, Looking Glass and the Windows gaming VM plumbing";
+
+    user = lib.mkOption {
+      type = lib.types.str;
+      description = "User that owns the Looking Glass device and shared memory file.";
+    };
+
+    kvmfrSize = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 256;
+      description = ''
+        Size in MiB of the KVMFR buffer shared with Looking Glass. Must match
+        the ivshmem size of the domain. 128 MiB covers 1440p, 256 MiB 4K.
+      '';
+    };
+
+    gpuPassthrough = {
+      enable = lib.mkEnableOption "handing the discrete GPU over to the guest";
+
+      mode = lib.mkOption {
+        type = lib.types.enum [ "dynamic" "boot" ];
+        default = "dynamic";
+        description = ''
+          dynamic: the GPU stays on the host (amdgpu) and a libvirt hook moves
+          it to vfio-pci when the VM starts, then back when it stops.
+          boot: the GPU is bound to vfio-pci by the kernel, the host never
+          sees it (needed when a process keeps the render node open).
+        '';
+      };
+
+      devices = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "PCI addresses of the GPU and its audio function, e.g. 0000:03:00.0.";
+      };
+
+      vfioIds = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "vendor:device IDs of the passed-through functions, used in boot mode only.";
+      };
+
+      holdUnits = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "systemd units that must be stopped before the GPU can be unbound.";
+      };
+
+      holdUserUnits = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = ''
+          systemd units of the owning user (systemd --user) that must be stopped
+          before the GPU can be unbound. Desktop portals are the usual suspects:
+          xdg-desktop-portal-gnome enumerates every GPU and keeps the render
+          node open for its lifetime.
+        '';
+      };
+
+      acpiTables = lib.mkOption {
+        type = lib.types.attrsOf lib.types.path;
+        default = { };
+        example = {
+          IVRS = ./IVRS.aml;
+        };
+        description = ''
+          ACPI tables injected through the initrd, overriding the firmware ones
+          (requires CONFIG_ACPI_TABLE_UPGRADE). The attribute name is the table
+          signature and becomes the file name the kernel looks for, so it must
+          be exact. Our use case: some AMD boards declare IVMD exclusion ranges
+          that the kernel turns into IOMMU_RESV_DIRECT regions covering every
+          bus, which makes VFIO refuse any passthrough ("Firmware has requested
+          this device have a 1:1 IOMMU mapping"). Clearing the exclusion bit on
+          those entries turns them back into plain reserved ranges, matching the
+          upstream fix that is still under review.
+        '';
+      };
     };
   };
 
-  environment.systemPackages = with pkgs; [
-    looking-glass-client
-  ];
+  config = lib.mkIf cfg.enable {
+    programs.virt-manager.enable = true;
+    virtualisation.spiceUSBRedirection.enable = true;
+    virtualisation.libvirtd = {
+      enable = true;
+      qemu = {
+        package = pkgs.qemu_kvm;
+        runAsRoot = true;
+        swtpm.enable = true;
+      };
+    };
 
-  systemd.tmpfiles.rules = [
-    "f /dev/shm/looking-glass 0660 floride libvirtd -"
-  ];
-  services.udev.extraRules = ''
-    SUBSYSTEM=="kvmfr", OWNER="floride", GROUP="kvm", MODE="0660"
-  '';
+    environment.systemPackages = with pkgs; [
+      looking-glass-client
+    ] ++ lib.optionals gpu.enable [ gpuSwitch ];
 
-  boot.extraModulePackages = [config.boot.kernelPackages.kvmfr];
-  boot.kernelModules = ["kvmfr"];
-  boot.extraModprobeConfig = ''
-    options kvmfr static_size_mb=64
-  '';
-  virtualisation.libvirtd.qemu.verbatimConfig = ''
-    cgroup_device_acl = [
-        "/dev/null", "/dev/full", "/dev/zero",
-        "/dev/random", "/dev/urandom",
-        "/dev/ptmx", "/dev/kvm",
-        "/dev/kvmfr0"
-    ]
-  '';
+    services.udev.extraRules = ''
+      SUBSYSTEM=="kvmfr", OWNER="${cfg.user}", GROUP="kvm", MODE="0660"
+    '';
+
+    # libvirt ships this directory as root-only, so `qemu-img` or dropping an
+    # ISO in it needs sudo for nothing. Group-writable to libvirtd is enough:
+    # qemu itself runs as root here.
+    systemd.tmpfiles.rules = [
+      "d /var/lib/libvirt/images 0770 root libvirtd -"
+    ];
+
+    systemd.services.looking-glass-shm = {
+      description = "Looking Glass shared memory buffer";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "libvirtd.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = lib.getExe shmInit;
+      };
+    };
+
+    boot.extraModulePackages = [ config.boot.kernelPackages.kvmfr ];
+    boot.kernelModules =
+      [ "kvmfr" ]
+      ++ lib.optionals gpu.enable [ "vfio" "vfio_iommu_type1" "vfio_pci" ];
+
+    # Firmware tables replaced at boot by the patched copies above.
+    boot.initrd.prepend =
+      lib.optional (gpu.acpiTables != { }) (
+        toString (pkgs.runCommand "acpi-table-override-initrd"
+          {
+            nativeBuildInputs = [ pkgs.cpio ];
+          } ''
+          mkdir -p root/kernel/firmware/acpi
+          ${lib.concatStringsSep "\n" (
+            lib.mapAttrsToList (
+              signature: table:
+              "install -m 0644 ${table} root/kernel/firmware/acpi/${signature}.aml"
+            )
+            gpu.acpiTables
+          )}
+          cd root
+          find . -print0 | cpio --null -o -H newc --quiet > $out
+        '')
+      );
+    boot.extraModprobeConfig = ''
+      options kvmfr static_size_mb=${toString cfg.kvmfrSize}
+      options kvm ignore_msrs=1 report_ignored_msrs=0
+    '';
+
+    virtualisation.libvirtd.qemu.verbatimConfig = ''
+      cgroup_device_acl = [
+          "/dev/null", "/dev/full", "/dev/zero",
+          "/dev/random", "/dev/urandom",
+          "/dev/ptmx", "/dev/kvm",
+          "/dev/kvmfr0"
+      ]
+    '';
+
+    # Dynamic hand-over: libvirt drives the switch through its hooks.
+    virtualisation.libvirtd.hooks.qemu = lib.mkIf (gpu.enable && gpu.mode == "dynamic") {
+      gpu-passthrough = gpuHook;
+    };
+
+    boot.kernelParams =
+      lib.optionals gpu.enable [ "iommu=pt" ]
+      ++ lib.optionals (gpu.enable && gpu.mode == "boot") [
+        "vfio-pci.ids=${lib.concatStringsSep "," gpu.vfioIds}"
+      ];
+    boot.initrd.kernelModules =
+      lib.optionals (gpu.enable && gpu.mode == "boot") [ "vfio" "vfio_iommu_type1" "vfio_pci" ];
+  };
 }
