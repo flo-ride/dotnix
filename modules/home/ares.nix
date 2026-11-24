@@ -13,6 +13,11 @@
   # daemon instead of typing -c qemu:///system everywhere.
   home.sessionVariables.LIBVIRT_DEFAULT_URI = "qemu:///system";
 
+  # A dummy HDMI plug sits on the RX 9070 XT to give the guest a display. The
+  # host must ignore that output: otherwise niri keeps the passed-through card
+  # open for KMS, which breaks the hand-over (and leaves a ghost output behind).
+  programs.niri.settings.outputs."HDMI-A-1".off = true;
+
   # The RX 9070 XT is handed to the Windows guest on demand, so niri must
   # never render on it: if the compositor held that render node, the hand-over
   # would fail (or take the compositor down with it). Addressed by PCI path so

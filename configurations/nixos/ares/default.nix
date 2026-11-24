@@ -47,8 +47,8 @@ in
       gpuPassthrough = {
         enable = true;
         mode = "dynamic";
-        devices = [ "0000:03:00.0" "0000:03:00.1" ];
-        vfioIds = [ "1002:7550" "1002:ab40" ];
+        devices = [ "0000:03:00.0" ];
+        vfioIds = [ "1002:7550" ];
 
         # The B850 EAGLE ICE IVRS declares three IVMD exclusion ranges covering
         # every device on buses 0-15 (flags 0x08). The kernel turns those into

@@ -131,18 +131,21 @@
     </video>
 
     <!--
-      The GPU and its HDMI audio. managed='no' on purpose: the libvirt hook
+      Emulated sound card: the guest gets its audio through SPICE (Looking Glass
+      plays it on the host). The GPU's HDMI audio function is deliberately not
+      passed through, because unbinding it from snd_hda_intel hangs in
+      snd_card_free() while a host client still holds the ALSA card.
+    -->
+    <sound model='ich9'/>
+
+    <!--
+      The GPU. managed='no' on purpose: the libvirt hook
       (modules.virtualisation.gpuPassthrough) binds them to vfio-pci before
       the domain starts, so nothing else must touch them.
     -->
     <hostdev mode='subsystem' type='pci' managed='no'>
       <source>
         <address domain='0x0000' bus='0x03' slot='0x00' function='0x0'/>
-      </source>
-    </hostdev>
-    <hostdev mode='subsystem' type='pci' managed='no'>
-      <source>
-        <address domain='0x0000' bus='0x03' slot='0x00' function='0x1'/>
       </source>
     </hostdev>
 
