@@ -215,7 +215,7 @@ let
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
       target=/dev/shm/looking-glass
-      size=$(( ${toString cfg.kvmfrSize} * 1024 * 1024 ))
+      size=$(( ${toString cfg.shmSize} * 1024 * 1024 ))
       owner="${cfg.user}:libvirtd"
 
       # fs.protected_regular=2 forbids root from O_CREAT-opening a file owned by
@@ -244,12 +244,13 @@ in
       description = "User that owns the Looking Glass device and shared memory file.";
     };
 
-    kvmfrSize = lib.mkOption {
+    shmSize = lib.mkOption {
       type = lib.types.ints.positive;
       default = 256;
       description = ''
-        Size in MiB of the KVMFR buffer shared with Looking Glass. Must match
-        the ivshmem size of the domain. 128 MiB covers 1440p, 256 MiB 4K.
+        Size in MiB of the ivshmem buffer shared with Looking Glass, exposed as
+        /dev/shm/looking-glass. Must match the ivshmem size of the domain.
+        128 MiB covers 1440p, 256 MiB 4K.
       '';
     };
 
@@ -331,11 +332,12 @@ in
 
     environment.systemPackages = with pkgs; [
       looking-glass-client
+      # One command, so nobody ever has to remember which buffer to open:
+      # the domain exposes its ivshmem as /dev/shm/looking-glass.
+      (writeShellScriptBin "lg" ''
+        exec ${lib.getExe looking-glass-client} -f /dev/shm/looking-glass -F "$@"
+      '')
     ] ++ lib.optionals gpu.enable [ gpuSwitch ];
-
-    services.udev.extraRules = ''
-      SUBSYSTEM=="kvmfr", OWNER="${cfg.user}", GROUP="kvm", MODE="0660"
-    '';
 
     # libvirt ships this directory as root-only, so `qemu-img` or dropping an
     # ISO in it needs sudo for nothing. Group-writable to libvirtd is enough:
@@ -355,10 +357,8 @@ in
       };
     };
 
-    boot.extraModulePackages = [ config.boot.kernelPackages.kvmfr ];
     boot.kernelModules =
-      [ "kvmfr" ]
-      ++ lib.optionals gpu.enable [ "vfio" "vfio_iommu_type1" "vfio_pci" ];
+      lib.optionals gpu.enable [ "vfio" "vfio_iommu_type1" "vfio_pci" ];
 
     # Firmware tables replaced at boot by the patched copies above.
     boot.initrd.prepend =
@@ -380,7 +380,6 @@ in
         '')
       );
     boot.extraModprobeConfig = ''
-      options kvmfr static_size_mb=${toString cfg.kvmfrSize}
       options kvm ignore_msrs=1 report_ignored_msrs=0
     '';
 
@@ -388,8 +387,7 @@ in
       cgroup_device_acl = [
           "/dev/null", "/dev/full", "/dev/zero",
           "/dev/random", "/dev/urandom",
-          "/dev/ptmx", "/dev/kvm",
-          "/dev/kvmfr0"
+          "/dev/ptmx", "/dev/kvm"
       ]
     '';
 

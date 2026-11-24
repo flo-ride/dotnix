@@ -19,7 +19,7 @@
    - cpuset: 0-7,16-23 is the whole CCD0 (the 3D V-Cache one) of a 16C/32T
      part. If "X3D Turbo Mode" stays enabled in the BIOS the CPU is 8C/8T:
      use cpuset='0-7' with <vcpu>8</vcpu> and threads='1' instead.
-   - shmem size must equal modules.virtualisation.kvmfrSize (256 MiB).
+   - shmem size must equal modules.virtualisation.shmSize (256 MiB).
    - If a game refuses to run because it detects a hypervisor, enable the
      "hypervisor" cpu feature policy below. It can break timekeeping, so it
      stays off by default.
@@ -149,7 +149,7 @@
       </source>
     </hostdev>
 
-    <!-- Same size as modules.virtualisation.kvmfrSize. -->
+    <!-- Same size as modules.virtualisation.shmSize. -->
     <shmem name='looking-glass'>
       <model type='ivshmem-plain'/>
       <size unit='MiB'>256</size>
