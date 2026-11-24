@@ -30,8 +30,8 @@ let
 
       USER_NAME="${cfg.user}"
 
-      STOPPED=()
-      STOPPED_USER=()
+
+
 
       log() { printf '[gpu-switch] %s\n' "$*" >&2; }
 
@@ -50,7 +50,6 @@ let
           if systemctl is-active --quiet "$unit"; then
             log "stopping $unit, it holds the GPU"
             systemctl stop "$unit"
-            STOPPED+=("$unit")
           fi
         done
 
@@ -58,18 +57,22 @@ let
           if systemctl --machine="$USER_NAME@.host" --user is-active --quiet "$unit" 2>/dev/null; then
             log "stopping user unit $unit, it holds the GPU"
             systemctl --machine="$USER_NAME@.host" --user stop "$unit" || true
-            STOPPED_USER+=("$unit")
           fi
         done
       }
 
-      start_units() {
+      # The guest and the host paths are two separate invocations of this script,
+      # so nothing can be remembered between them: restore every unit that the
+      # system itself considers enabled.
+      restore_units() {
         local unit
-        for unit in "''${STOPPED[@]}"; do
-          log "restarting $unit"
-          systemctl start "$unit" || true
+        for unit in "''${HOLD_UNITS[@]}"; do
+          if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+            log "restarting $unit"
+            systemctl start "$unit" || true
+          fi
         done
-        for unit in "''${STOPPED_USER[@]}"; do
+        for unit in "''${HOLD_USER_UNITS[@]}"; do
           log "restarting user unit $unit"
           systemctl --machine="$USER_NAME@.host" --user start "$unit" || true
         done
@@ -97,7 +100,7 @@ let
         stop_units
 
         if ! check_idle; then
-          start_units
+          restore_units
           return 1
         fi
 
@@ -115,7 +118,7 @@ let
             log "unbinding $dev from $drv"
             if ! printf '%s' "$dev" > "/sys/bus/pci/drivers/$drv/unbind"; then
               log "cannot unbind $dev: a process still holds it (compositor, ROCm, ...)"
-              start_units
+              restore_units
               return 1
             fi
           fi
@@ -174,11 +177,27 @@ let
           printf '1' > /sys/bus/pci/rescan || true
         fi
 
+        # The guest can leave the card mid-initialisation, and amdgpu's probe
+        # then fails on the stale device ("ttm finalized" in dmesg) leaving no
+        # driver at all. Hot-removing and re-scanning the bus re-enumerates it
+        # from scratch, which is the only reset that works without a reboot.
+        if [ -z "$(driver_of "''${GPUS[0]}")" ]; then
+          log "no driver after re-probe, forcing a PCI hot-remove + rescan"
+          printf '1' > "/sys/bus/pci/devices/''${GPUS[0]}/remove" || true
+          sleep 2
+          printf '1' > /sys/bus/pci/rescan || true
+          sleep 2
+        fi
+
         for dev in "''${GPUS[@]}"; do
           log "$dev now belongs to the host ($(driver_of "$dev" || echo 'no driver'))"
           echo auto > "/sys/bus/pci/devices/$dev/power/control" 2>/dev/null || true
           echo 1 > "/sys/bus/pci/devices/$dev/d3cold_allowed" 2>/dev/null || true
         done
+
+        # Give back what we took: the AI stack, the fan daemon and the desktop
+        # portal were only stopped because they held the card.
+        restore_units
       }
 
       case "''${1:-status}" in
