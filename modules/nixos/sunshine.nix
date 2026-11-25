@@ -1,14 +1,38 @@
-{
-  config,
-  pkgs,
-  lib,
-  ...
-}: let
+{ config
+, pkgs
+, lib
+, ...
+}:
+let
   niri-pkg = config.programs.niri.package or pkgs.niri;
-  do-factory = {
-    monitorName,
-    extraCommands ? "",
-  }:
+
+  # DMS implements org.gnome.ScreenSaver, which the idle service honours
+  # (respectInhibitors). Hold an inhibitor for the duration of a stream so the
+  # screensaver cannot lock the session while someone is watching or playing.
+  inhibitCookie = "/run/user/$(id -u)/sunshine-screensaver.cookie";
+  screensaverInhibit = ''
+    cookie=$(${pkgs.systemd}/bin/busctl --user call org.gnome.ScreenSaver \
+      /org/gnome/ScreenSaver org.gnome.ScreenSaver Inhibit ss sunshine "Streaming" 2>/dev/null \
+      | awk '{print $2}')
+    if [ -n "''${cookie:-}" ]; then
+      echo "$cookie" > "${inhibitCookie}"
+      echo "[sunshine] screensaver inhibited (cookie $cookie)"
+    fi
+  '';
+  screensaverRelease = ''
+    if [ -f "${inhibitCookie}" ]; then
+      ${pkgs.systemd}/bin/busctl --user call org.gnome.ScreenSaver \
+        /org/gnome/ScreenSaver org.gnome.ScreenSaver UnInhibit u "$(cat "${inhibitCookie}")" 2>/dev/null || true
+      rm -f "${inhibitCookie}"
+      echo "[sunshine] screensaver inhibition released"
+    fi
+  '';
+
+  do-factory =
+    { monitorName
+    , extraCommands ? ""
+    ,
+    }:
     pkgs.writeShellScriptBin "sunshine-do" ''
       if [ "$XDG_CURRENT_DESKTOP" = "Hyprland" ]; then
         # Turn on screen
@@ -35,6 +59,9 @@
         ${pkgs.procps}/bin/pkill -USR1 hyprlock || true
         ${lib.getExe pkgs.dms} ipc call lock unlock
 
+        # Keep the screensaver from locking the session mid-stream
+        ${screensaverInhibit}
+
         # Create SUNSHINE monitor (Virtual outputs are experimental/recent in niri)
         ${lib.getExe niri-pkg} msg create-virtual-output --name "${monitorName}" || true
         sleep 1
@@ -49,10 +76,11 @@
       sleep 1
       ${extraCommands}
     '';
-  undo-factory = {
-    monitorName,
-    preCommands ? "",
-  }:
+  undo-factory =
+    { monitorName
+    , preCommands ? ""
+    ,
+    }:
     pkgs.writeShellScriptBin "sunshine-undo" ''
       ${preCommands}
 
@@ -80,6 +108,9 @@
         # Reactivate all physical monitors
         ${lib.getExe niri-pkg} msg outputs | grep "^Output" | awk -F'[()]' '{print $2}' | grep -v "SUNSHINE" | xargs -I {} ${lib.getExe niri-pkg} msg output {} on || true
         
+        # Drop the screensaver inhibitor before locking
+        ${screensaverRelease}
+
         # Lock screen
         sleep 1
         ${lib.getExe pkgs.dms} ipc call lock lock
@@ -137,18 +168,19 @@
       pkgs.procps
     ];
   };
-in {
+in
+{
   services.displayManager.autoLogin = {
     enable = true;
     user = "floride";
   };
-  environment.systemPackages = [steam-run-url steam-launch-and-wait];
+  environment.systemPackages = [ steam-run-url steam-launch-and-wait ];
   hardware.uinput.enable = true;
   systemd.user.services.steam-run-url-service = {
     enable = true;
     description = "Listen and starts steam games by id";
     serviceConfig.Restart = "on-failure";
-    script = toString (pkgs.writers.writePython3 "steam-run-url-service" {} ''
+    script = toString (pkgs.writers.writePython3 "steam-run-url-service" { } ''
       import os
       from pathlib import Path
       import subprocess
