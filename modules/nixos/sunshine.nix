@@ -66,7 +66,7 @@
             xargs -I {} ${pkgs.hyprland}/bin/hyprctl keyword monitor {},preferred,auto,1
 
             sleep 1
-            ${lib.getExe pkgs.dms} ipc call lock lock &
+            ${lib.getExe pkgs.dms} ipc call lock lock
         fi
 
         ${pkgs.hyprland}/bin/hyprctl output destroy ${monitorName}
@@ -82,7 +82,7 @@
         
         # Lock screen
         sleep 1
-        ${lib.getExe pkgs.dms} ipc call lock lock &
+        ${lib.getExe pkgs.dms} ipc call lock lock
         
         # Destroy virtual output if niri supports it via IPC
         # Command syntax may vary depending on niri version
