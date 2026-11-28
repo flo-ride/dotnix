@@ -189,7 +189,11 @@ in {
               {title = "(?i).*connexion.*";}
               {title = "(?i).*identif.*";}
             ];
-            block-out-from = "screen-capture";
+            # "screencast" only hides the window from xdg-desktop-portal
+            # screencasts (screen sharing via browser, Discord, ...).
+            # Third-party capture clients such as Sunshine (zwlr_screencopy)
+            # still see it, which is what we want for self-streaming.
+            block-out-from = "screencast";
           }
         ];
 
