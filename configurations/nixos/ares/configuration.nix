@@ -5,6 +5,14 @@
   ...
 }: let
   unstablePkgs = flake.inputs.nixos-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+
+  # The 26.05 channel ships llama.cpp b9190 (May 2026), which does not know the
+  # looped "inkling2_loop" architecture (llama.cpp >= 1.1.0). Built for this GPU
+  # only to keep the extra ROCm compile short.
+  llamaCppRocm = unstablePkgs.llama-cpp.override {
+    rocmSupport = true;
+    rocmGpuTargets = ["gfx1201"];
+  };
 in {
   imports = [./hardware-configuration.nix];
 
@@ -85,6 +93,9 @@ in {
   modules.services.llama-swap = {
     enable = true;
     backend = "rocm";
+    # Newer than the channel's llama-cpp, needed for the Inkling 2 Mini
+    # architecture (see llamaCppRocm above). Benefits the other models too.
+    package = llamaCppRocm;
     models = {
       "qwen3.6-27b" = {
         repo = "unsloth/Qwen3.6-27B-GGUF";
@@ -150,6 +161,42 @@ in {
         file = "Qwen3.6-35B-A3B-UD-Q3_K_M.gguf";
         mmproj = "mmproj-F16.gguf";
         contextSize = 32768;
+        gpuLayers = 999;
+        extraArgs = [
+          "--n-cpu-moe"
+          "8"
+          "-ctk"
+          "q8_0"
+          "-ctv"
+          "q8_0"
+        ];
+        ttl = 300;
+      };
+      # Inkling 2 Mini (Thinking Machines Lab, 20 Nov 2026, Apache 2.0): looped
+      # MoE, 26.4B total but 3.4B active (5.4B once the 3 loop passes are
+      # counted). 12.7 GB quant, fits fully in the 16 GB card.
+      "inkling2-mini" = {
+        repo = "unsloth/Inkling-2-Mini-GGUF";
+        # Unsloth's Mainline_Support folder holds the tensor layout upstream
+        # llama.cpp can load (files at the repo root use Unsloth's own layout).
+        file = "Mainline_Support/Inkling-2-Mini-UD-Q3_K_XL.gguf_file";
+        mmproj = {
+          repo = "ggml-org/Inkling-2-Mini-GGUF";
+          file = "mmproj-Inkling-2-Mini-Q8_0.gguf";
+        };
+        contextSize = 16384;
+        gpuLayers = 999;
+        extraArgs = ["-ctk" "q8_0" "-ctv" "q8_0"];
+        ttl = 300;
+      };
+      # Same model at 4-bit (16.4 GB > 16 GB of VRAM): the experts of the first
+      # 8 layers stay in RAM. Those layers sit outside the loop, so they are
+      # only visited once per token.
+      "inkling2-mini-hq" = {
+        repo = "ggml-org/Inkling-2-Mini-GGUF";
+        file = "Inkling-2-Mini-IQ4_NL.gguf";
+        mmproj = "mmproj-Inkling-2-Mini-Q8_0.gguf";
+        contextSize = 16384;
         gpuLayers = 999;
         extraArgs = [
           "--n-cpu-moe"

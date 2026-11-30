@@ -35,7 +35,7 @@
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: model: ''
         if [ ! -f "${modelsDir}/${name}/${model.file}" ]; then
           echo "Downloading ${model.file} from ${model.repo}..."
-          mkdir -p "${modelsDir}/${name}"
+          mkdir -p "$(dirname "${modelsDir}/${name}/${model.file}")"
           ${lib.getExe pkgs.curl} -C - -L --fail --progress-bar "https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.file}" -o "${modelsDir}/${name}/${model.file}.tmp"
           mv "${modelsDir}/${name}/${model.file}.tmp" "${modelsDir}/${name}/${model.file}"
         else
