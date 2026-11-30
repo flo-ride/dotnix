@@ -149,21 +149,18 @@
       </source>
     </hostdev>
 
-    <!-- Second xHCI controller (the chipset USB 2.0 one, empty and alone in its
-         IOMMU group), dedicated to the guest. It cannot be a device-level
-         usb-host passthrough: an Xbox controller sends its GIP ANNOUNCE once,
-         at power-up, and with usb-host it powers up while Linux owns the port,
-         nobody polls the interrupt endpoint, so the announcement is lost and
-         xboxgip.sys binds the device without ever creating the XInput gamepad.
-         Giving Windows the whole controller makes the pad attach to a
-         Windows-owned port and the handshake happens normally. The controller
-         is bound to vfio-pci while the VM runs, so the ports wired to it are
-         unavailable to the host during a session. -->
-    <hostdev mode='subsystem' type='pci' managed='no'>
-      <source>
-        <address domain='0x0000' bus='0x12' slot='0x00' function='0x0'/>
-      </source>
-    </hostdev>
+    <!-- Deliberately not passed through: the second xHCI controller
+         (0000:12:00.0) was tried as a way to make Xbox controllers work in the
+         guest, and removed because it was never validated (it also has to be
+         bound to vfio-pci before the domain starts, or libvirt refuses to boot
+         it). What we do know: an Xbox controller sends its GIP ANNOUNCE once,
+         at power-up, so a device-level usb-host passthrough loses it. The pad
+         powers up while Linux owns the port, nobody polls the interrupt
+         endpoint, xboxgip.sys binds the device but never creates the XInput
+         gamepad, and joy.cpl stays empty. Handing Windows the whole controller
+         would let the pad attach to a Windows-owned port, but it also takes
+         those physical ports away from the host while the VM runs, so it needs
+         a dedicated dynamic hand-over hook before being re-enabled. -->
 
     <!-- Same size as modules.virtualisation.shmSize. -->
     <shmem name='looking-glass'>
