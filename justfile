@@ -30,3 +30,8 @@ dev:
 [group('Main')]
 run:
   nix run
+
+# Create a game VM from the frozen game-base template (overlay + isolated NAT)
+[group('VM')]
+vm-new name:
+  sh configurations/nixos/ares/vm/vm-new.sh {{name}}
