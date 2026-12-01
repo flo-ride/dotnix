@@ -61,6 +61,31 @@ let
         done
       }
 
+      # Steam is started by the shell in a transient scope (app-dms-steam-*.scope)
+      # whose name changes on every launch, so it cannot be listed above like a
+      # regular unit. Its CEF helpers open the discrete render node even though
+      # the compositor renders on the iGPU, which blocks the hand-over. Match the
+      # scope by pattern, and fall back to the helper name when Steam was started
+      # outside the desktop shell.
+      stop_steam() {
+        local scope scopes
+        scopes=$(systemctl --machine="$USER_NAME@.host" --user show \
+          'app-dms-steam-*.scope' -p Id --value 2>/dev/null || true)
+        while IFS= read -r scope; do
+          [ -n "$scope" ] || continue
+          log "stopping $scope, it holds the GPU"
+          systemctl --machine="$USER_NAME@.host" --user stop "$scope" || true
+        done <<< "$scopes"
+
+        if pgrep -f steamwebhelper >/dev/null; then
+          log "stopping the remaining Steam helpers, they hold the GPU"
+          pkill -TERM -x steam 2>/dev/null || true
+          pkill -TERM -f steamwebhelper 2>/dev/null || true
+          sleep 1
+          pkill -KILL -f steamwebhelper 2>/dev/null || true
+        fi
+      }
+
       # The guest and the host paths are two separate invocations of this script,
       # so nothing can be remembered between them: restore every unit that the
       # system itself considers enabled.
@@ -98,6 +123,7 @@ let
       to_guest() {
         local dev drv
         stop_units
+        stop_steam
 
         if ! check_idle; then
           restore_units
@@ -220,6 +246,12 @@ let
   # that it is gone ("release"). "stopped" covers a start that failed after the
   # hook already handed the GPU over, which would otherwise leave the host
   # without its card.
+  #
+  # Careful: libvirtd installs these hooks from a oneshot
+  # (libvirtd-config.service) that only runs at boot, so activating a change to
+  # a hook does not refresh /var/lib/libvirt/hooks/qemu.d on its own. Run
+  # `systemctl start libvirtd-config` afterwards, otherwise libvirt keeps
+  # executing the previous script.
   gpuHook = pkgs.writeShellScript "libvirt-gpu-hook" ''
     case "''${2:-}" in
       prepare) exec ${lib.getExe gpuSwitch} guest ;;

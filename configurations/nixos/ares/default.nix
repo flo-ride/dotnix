@@ -73,12 +73,13 @@ in
         ];
 
         # GNOME's portal enumerates every GPU for screencasting and keeps the
-        # render node open; Sunshine (a user service here) would hold it while
-        # streaming. Both are D-Bus/desktop units, so they live in the user
-        # manager, not the system one.
+        # discrete render node open. It is a D-Bus/desktop unit, so it lives in
+        # the user manager, not the system one. Sunshine is deliberately absent:
+        # it renders nothing and encodes on the iGPU (wlgrab + VAAPI on the
+        # secondary render node), so a stream keeps running while the guest owns
+        # the discrete card.
         holdUserUnits = [
           "xdg-desktop-portal-gnome.service"
-          "sunshine.service"
         ];
       };
     };
