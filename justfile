@@ -35,3 +35,8 @@ run:
 [group('VM')]
 vm-new name:
   sh configurations/nixos/ares/vm/vm-new.sh {{name}}
+
+# Configure a running game VM (no sleep, Sunshine web UI usable)
+[group('VM')]
+vm-prepare name:
+  sh configurations/nixos/ares/vm/vm-prepare.sh {{name}}

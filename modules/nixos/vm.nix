@@ -14,7 +14,7 @@ let
   */
   gpuSwitch = pkgs.writeShellApplication {
     name = "gpu-switch";
-    runtimeInputs = [ pkgs.coreutils pkgs.psmisc pkgs.systemd ];
+    runtimeInputs = [ pkgs.coreutils pkgs.gnugrep pkgs.nftables pkgs.psmisc pkgs.systemd ];
     text = ''
       GPUS=(
       ${lib.concatStringsSep "\n" (map (dev: "  ${dev}") gpu.devices)}
@@ -86,6 +86,23 @@ let
         fi
       }
 
+      # Tailscale rebuilds its netfilter rules and places its accept jump after
+      # libvirt's LIBVIRT_FWI reject, so packets coming from the tailnet to a VM
+      # network (10.20.N.0/24) are rejected before Tailscale sees them: the VM
+      # becomes unreachable from other tailnet devices (Moonlight, Sunshine web
+      # UI). Accept them once, in front of libvirt's chains. Idempotent on
+      # purpose: tailscaled may rebuild the chain between two VM sessions, and
+      # this runs again at every start.
+      open_tailnet_forward() {
+        nft list chain ip filter FORWARD >/dev/null 2>&1 || return 0
+        if nft list chain ip filter FORWARD |
+          grep -qF 'iifname "tailscale0" oifname "virbr*"'; then
+          return 0
+        fi
+        log "opening the tailnet -> VM forward"
+        nft insert rule ip filter FORWARD iifname "tailscale0" oifname "virbr*" accept || true
+      }
+
       # The guest and the host paths are two separate invocations of this script,
       # so nothing can be remembered between them: restore every unit that the
       # system itself considers enabled.
@@ -124,6 +141,7 @@ let
         local dev drv
         stop_units
         stop_steam
+        open_tailnet_forward
 
         if ! check_idle; then
           restore_units

@@ -107,14 +107,31 @@ trap 'rm -f "$net_xml" "$dom_xml"' EXIT
 render_domain >"$dom_xml"
 virsh define "$dom_xml" >/dev/null
 
+# Pin the address the guest will get: the Sunshine CSRF origin is built from it,
+# and a lease that moves between boots would break the web UI.
+mac=$(virsh dumpxml "$domain" | grep -oE "mac address='[^']+'" | head -1 | cut -d"'" -f2)
+if [ -n "$mac" ]; then
+  net_pinned=$(mktemp)
+  render_network |
+    sed -e "s|      <range|      <host mac='$mac' ip='10.20.$octet.100'/>\n      <range|" >"$net_pinned"
+  virsh net-destroy "$domain" >/dev/null 2>&1 || true
+  virsh net-define "$net_pinned" >/dev/null
+  virsh net-start "$domain" >/dev/null
+  rm -f "$net_pinned"
+fi
+
 cat <<EOF
 
 Created $domain
   disk    : $disk ($(du -h "$disk" | cut -f1), backing game-base.qcow2)
   network : $domain, NAT 10.20.$octet.0/24, no forwarded port
+  address : 10.20.$octet.100 (DHCP reservation on $mac)
 
 Start it with:
   virsh -c qemu:///system start $domain
+
+Then, once Windows is up, configure the guest (no sleep, Sunshine usable):
+  just vm-prepare <name>
 
 The host client connects with:
   lg
