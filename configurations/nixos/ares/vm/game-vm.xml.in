@@ -13,8 +13,8 @@
   <uuid>@UUID@</uuid>
   <description>Windows 11 game VM - RX 9070 XT passthrough - Looking Glass</description>
 
-  <memory unit='MiB'>24576</memory>
-  <currentMemory unit='MiB'>24576</currentMemory>
+  <memory unit='MiB'>32768</memory>
+  <currentMemory unit='MiB'>32768</currentMemory>
   <vcpu placement='static' cpuset='0-7,16-23'>16</vcpu>
   <iothreads>1</iothreads>
 

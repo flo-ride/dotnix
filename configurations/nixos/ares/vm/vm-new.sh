@@ -77,7 +77,7 @@ render_network() {
   <forward mode='nat'/>
   <ip address='10.20.$octet.1' netmask='255.255.255.0'>
     <dhcp>
-      <range start='10.20.$octet.100' end='10.20.$octet.199'/>
+      <range start='10.20.$octet.101' end='10.20.$octet.199'/>
     </dhcp>
   </ip>
 </network>
@@ -99,8 +99,6 @@ net_xml=$(mktemp)
 trap 'rm -f "$net_xml"' EXIT
 render_network >"$net_xml"
 virsh net-define "$net_xml" >/dev/null
-virsh net-start "$domain" >/dev/null
-virsh net-autostart "$domain" >/dev/null
 
 dom_xml=$(mktemp)
 trap 'rm -f "$net_xml" "$dom_xml"' EXIT
@@ -108,16 +106,24 @@ render_domain >"$dom_xml"
 virsh define "$dom_xml" >/dev/null
 
 # Pin the address the guest will get: the Sunshine CSRF origin is built from it,
-# and a lease that moves between boots would break the web UI.
+# and a lease that moves between boots would break the web UI. libvirt assigns
+# the MAC when the domain is defined, so the reservation is added to the network
+# afterwards, which requires its uuid (net-define refuses a second network with
+# the same name but no uuid).
 mac=$(virsh dumpxml "$domain" | grep -oE "mac address='[^']+'" | head -1 | cut -d"'" -f2)
-if [ -n "$mac" ]; then
+net_uuid=$(virsh net-dumpxml "$domain" | grep -oE '<uuid>[^<]+' | cut -d'>' -f2)
+if [ -n "$mac" ] && [ -n "$net_uuid" ]; then
   net_pinned=$(mktemp)
   render_network |
-    sed -e "s|      <range|      <host mac='$mac' ip='10.20.$octet.100'/>\n      <range|" >"$net_pinned"
+    sed -e "s|  <forward|  <uuid>$net_uuid</uuid>\n  <forward|" \
+      -e "s|      <range|      <host mac='$mac' ip='10.20.$octet.100'/>\n      <range|" >"$net_pinned"
   virsh net-destroy "$domain" >/dev/null 2>&1 || true
   virsh net-define "$net_pinned" >/dev/null
   virsh net-start "$domain" >/dev/null
+  virsh net-autostart "$domain" >/dev/null
   rm -f "$net_pinned"
+else
+  echo "warning: could not pin the address (mac='$mac' uuid='$net_uuid')" >&2
 fi
 
 cat <<EOF
