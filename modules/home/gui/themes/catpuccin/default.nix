@@ -17,6 +17,8 @@ in {
 
   catppuccin = {
     enable = true;
+    # Keep the previous behaviour: all ports stay enrolled explicitly.
+    autoEnable = true;
     hyprland.enable = false;
     waybar.enable = false; # Override
   };

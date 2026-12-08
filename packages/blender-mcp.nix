@@ -24,7 +24,8 @@ in
     build-system = [python3.pkgs.setuptools];
     dependencies = with python3.pkgs; [
       docutils
-      mcp
+      # Upstream requires mcp<2; nixpkgs' default `mcp` is 2.x since 26.11.
+      mcp_1
       pyyaml
     ];
 

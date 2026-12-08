@@ -9,7 +9,7 @@
     url = "https://github.com/Niko1221/Strata/releases/download/v${version}/Strata-${version}-linux-x86_64.AppImage";
     hash = "sha256-a1Er+rMmFiawpNFJP6QU8FytED9RQP6BfGMJSkpQKFg=";
   };
-  contents = appimageTools.extractType2 {inherit pname version src;};
+  contents = appimageTools.extract {inherit pname version src;};
 in
   appimageTools.wrapType2 {
     inherit pname version src;

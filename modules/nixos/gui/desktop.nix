@@ -41,7 +41,7 @@
       enable = true;
       alsa.enable = true;
       alsa.support32Bit = true;
-      jack.enable = true;
+      # jack.enable = true; # deprecated in 26.11: use the pw-jack wrapper
       pulse.enable = true;
     };
 

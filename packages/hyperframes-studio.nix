@@ -11,7 +11,7 @@
     url = "https://static.heygen.ai/hyperframes-oss/desktop/HyperFrames-x86_64.AppImage";
     hash = "sha256-1uItZGFEpLlZMSPxtgYQQ1v9dQMFhcP+jhyUGJH/iso=";
   };
-  contents = appimageTools.extractType2 {inherit pname version src;};
+  contents = appimageTools.extract {inherit pname version src;};
 in
   appimageTools.wrapType2 {
     inherit pname version src;

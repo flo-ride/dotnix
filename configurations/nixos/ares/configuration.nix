@@ -4,11 +4,10 @@
   flake,
   ...
 }: let
+  # 26.11 ships llama.cpp 1.0.0, which does not know the looped "inkling2_loop"
+  # architecture (needs llama.cpp >= 1.1.0), so unstable is kept for this one
+  # package. Built for this GPU only to keep the extra ROCm compile short.
   unstablePkgs = flake.inputs.nixos-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system};
-
-  # The 26.05 channel ships llama.cpp b9190 (May 2026), which does not know the
-  # looped "inkling2_loop" architecture (llama.cpp >= 1.1.0). Built for this GPU
-  # only to keep the extra ROCm compile short.
   llamaCppRocm = unstablePkgs.llama-cpp.override {
     rocmSupport = true;
     rocmGpuTargets = ["gfx1201"];
@@ -229,7 +228,7 @@ in {
 
   boot.kernelModules = ["uinput"];
   hardware.logitech.wireless.enable = true;
-  hardware.logitech.wireless.enableGraphical = false;
+  programs.solaar.enable = false;
 
   services.logiops = {
     enable = true;
@@ -288,7 +287,7 @@ in {
   environment.systemPackages = with pkgs; [
     kicad
     (pkgs.callPackage ../../../packages/kicad-mcp.nix {})
-    unstablePkgs.freecad-wayland
+    freecad-wayland
     blender
     (pkgs.callPackage ../../../packages/blender-mcp.nix {})
     dbeaver-bin

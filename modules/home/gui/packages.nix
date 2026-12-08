@@ -1,10 +1,7 @@
 {
   pkgs,
-  flake,
   ...
-}: let
-  unstablePkgs = flake.inputs.nixos-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system};
-in {
+}: {
   home.packages = with pkgs; [
     # Tools
     pavucontrol
@@ -22,7 +19,7 @@ in {
     element-desktop
 
     # Productivity
-    unstablePkgs.super-productivity
+    super-productivity
 
     # Vencord/OpenAsar (and Equibop/Equicord) crash the Discord renderer on the
     # current Discord web build here: `i.A is not a constructor`, leaving a
@@ -36,7 +33,7 @@ in {
     xpipe
 
     # Password
-    unstablePkgs.bitwarden-desktop
+    bitwarden-desktop
 
     # Moonlight
     moonlight-qt
